@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Circuits VAC</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Circuits VAC"><meta name="theme-color" content="#0b5cad">
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:16px/1.4 system-ui,sans-serif;background:#f4f6f9;color:#14202e}
+@media(prefers-color-scheme:dark){body{background:#10161d;color:#e8eef5}}
+.b{width:min(92vw,380px);padding:20px;border:1px solid #8884;border-radius:14px;background:#8881}
+h1{font-size:1.2rem;margin:0 0 6px}p{margin:6px 0;font-size:.9rem;opacity:.8}
+input,button{width:100%;box-sizing:border-box;min-height:48px;margin-top:10px;font:inherit;border-radius:10px;border:1px solid #8886;padding:0 12px;background:transparent;color:inherit}
+button{background:#0b5cad;color:#fff;border:0;font-weight:700}
+#e{color:#c0262d;min-height:1.3em;font-weight:600}
+</style></head><body>
+<div class="b" id="b"><h1>Circuits VAC</h1><p id="m">Application protégée par mot de passe.</p>
+<input id="p" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Mot de passe" hidden>
+<button id="g" hidden>Ouvrir</button><p id="e"></p></div>
+<script>
+(()=>{'use strict';
+const $=i=>document.getElementById(i),b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('vaclock',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const kget=async k=>{const d=await idb();return new Promise(r=>{const q=d.transaction('k').objectStore('k').get(k);q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)})};
+const kput=async(k,v)=>{const d=await idb();return new Promise(r=>{const t=d.transaction('k','readwrite');t.objectStore('k').put(v,k);t.oncomplete=()=>r(1);t.onerror=()=>r(0)})};
+async function load(){const r=await fetch('app.enc',{cache:'no-cache'}).catch(()=>fetch('app.enc'));if(!r||!r.ok)throw new Error('app.enc introuvable');return r.json()}
+async function open_(key,E){const iv=b64(E.iv),ct=b64(E.ct);const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,ct);return new TextDecoder().decode(pt)}
+async function derive(pw,E){const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',salt:b64(E.salt),iterations:E.iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt'])}
+function start(html){document.open();document.write(html);document.close()}
+(async()=>{
+ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+ if(!crypto||!crypto.subtle){$('m').textContent='Ce navigateur ne permet pas le chiffrement (HTTPS requis).';return}
+ let E;try{E=await load()}catch(e){$('m').textContent='Impossible de charger l’application : '+e.message;return}
+ try{const k=await kget('key');if(k&&k.salt===E.salt){start(await open_(k.key,E));return}}catch(e){}
+ $('p').hidden=false;$('g').hidden=false;$('p').focus();
+ const go=async()=>{const pw=$('p').value.trim();if(!pw)return;$('e').textContent='';$('g').disabled=true;$('g').textContent='Vérification…';
+  try{const key=await derive(pw,E);const html=await open_(key,E);await kput('key',{salt:E.salt,key});start(html)}
+  catch(e){$('e').textContent='Mot de passe incorrect.';$('g').disabled=false;$('g').textContent='Ouvrir'}};
+ $('g').onclick=go;$('p').onkeydown=e=>{if(e.key==='Enter')go()};
+})();
+})();
+</script></body></html>
